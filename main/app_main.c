@@ -1,0 +1,23 @@
+/* 项目入口：初始化各功能模块。
+ * 各模块内部自行创建任务，这里只做启动顺序控制。
+ * 组长维护本文件，其他人不要直接改。
+ */
+#include "esp_log.h"
+
+#include "audio_player.h"
+#include "common_utils.h"
+#include "net_sntp.h"
+#include "ui_display.h"
+
+static const char *TAG = "app_main";
+
+void app_main(void)
+{
+    ESP_LOGI(TAG, "固件 %s 启动", app_version());
+
+    ESP_ERROR_CHECK(ui_display_init());
+    ESP_ERROR_CHECK(net_time_start());
+    ESP_ERROR_CHECK(audio_player_init());
+
+    ESP_LOGI(TAG, "各模块初始化完成");
+}

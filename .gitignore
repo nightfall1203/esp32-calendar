@@ -1,0 +1,20 @@
+# ESP-IDF 构建产物
+build/
+*.bin
+*.elf
+*.map
+*.o
+*.d
+
+# 每台电脑各自生成的配置，不进仓库
+sdkconfig
+sdkconfig.old
+dependencies.lock
+managed_components/
+
+# 各人安装路径不同，提交会覆盖队友的配置
+.vscode/settings.json
+
+# 系统杂项
+.DS_Store
+Thumbs.db
