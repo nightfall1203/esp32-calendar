@@ -20,6 +20,7 @@
 #include "freertos/task.h"
 
 #include "alarm.h"
+#include "audio_player.h"
 #include "font5x7.h"
 #include "keypad.h"
 #include "net_sntp.h"
@@ -249,6 +250,7 @@ static void handle_key(key_id_t id, key_event_t ev)
 static void ui_task(void *arg)
 {
     int last_sec = -1;
+    int ring_shown = -1; /* 上一轮看到的响铃状态，用于启停声音 */
     while (1) {
         time_t now = time(NULL);
         struct tm tm_now;
@@ -265,6 +267,15 @@ static void ui_task(void *arg)
                 s_dirty = true;
             }
         }
+
+        /* 响铃状态一变就同步声音，不管闹钟是被判定的还是按键关的 */
+        int ring = alarm_ringing_index();
+        if (ring >= 0 && ring_shown < 0) {
+            audio_player_alarm_start();
+        } else if (ring < 0 && ring_shown >= 0) {
+            audio_player_alarm_stop();
+        }
+        ring_shown = ring;
 
         if (alarm_ringing_index() >= 0) {
             draw_ringing(&tm_now); /* 自己会按时间相位闪烁，不用 dirty 控制 */
