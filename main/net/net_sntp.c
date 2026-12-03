@@ -143,6 +143,21 @@ static void trim_copy(char *dst, size_t dstlen, const char *src)
     dst[n] = '\0';
 }
 
+/* 把加密方式翻成短标签，扫描列表里显示，判断是不是 WPA3 */
+static const char *authmode_name(wifi_auth_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_AUTH_OPEN:            return "OPEN";
+    case WIFI_AUTH_WEP:             return "WEP";
+    case WIFI_AUTH_WPA_PSK:         return "WPA";
+    case WIFI_AUTH_WPA2_PSK:        return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK:    return "WPA/WPA2";
+    case WIFI_AUTH_WPA3_PSK:        return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK:   return "WPA2/WPA3";
+    default:                        return "OTHER";
+    }
+}
+
 static void log_hex(const char *label, const char *s)
 {
     char hex[3 * 33 + 1] = {0};
@@ -188,8 +203,9 @@ static bool scan_and_report(void)
                 /* 用扫描到的原始字节，避免配置里的空格/大小写差异导致连不上 */
                 memcpy(s_ssid, list[i].ssid, sizeof(s_ssid) - 1);
             }
-            ESP_LOGI(TAG, "  %s%-24s 信道 %2d  信号 %d dBm", hit ? "* " : "  ",
-                     (char *)list[i].ssid, list[i].primary, list[i].rssi);
+            ESP_LOGI(TAG, "  %s%-24s 信道 %2d  信号 %d dBm  加密 %s", hit ? "* " : "  ",
+                     (char *)list[i].ssid, list[i].primary, list[i].rssi,
+                     authmode_name(list[i].authmode));
             /* 名字看起来一样却没匹配上时，把候选 AP 的原始字节打出来对比 */
             if (!hit && strstr((char *)list[i].ssid, "GT") != NULL) {
                 char label[24];
@@ -216,14 +232,25 @@ static void net_task(void *arg)
 {
     /* 先扫描：把"看不见热点"和"密码不对"两种失败彻底分开 */
     if (scan_and_report() && s_ssid[0] != '\0') {
-        /* 用扫描拿到的原始名称重设一遍，避免配置里多一个空格就永远连不上 */
+        /* 用扫描拿到的原始名称重建一份完整配置。
+         * 注意不能先 get_config 再改 SSID：一旦 get_config 失败，
+         * 结构体就是空的，密码跟着丢，表现成"认证超时"。 */
         wifi_config_t cfg = {0};
-        esp_wifi_get_config(WIFI_IF_STA, &cfg);
         strlcpy((char *)cfg.sta.ssid, s_ssid, sizeof(cfg.sta.ssid));
-        esp_wifi_set_config(WIFI_IF_STA, &cfg);
-        ESP_LOGI(TAG, "开始连接（使用扫描到的名称）%s", s_ssid);
+        strlcpy((char *)cfg.sta.password, CONFIG_APP_WIFI_PASSWORD, sizeof(cfg.sta.password));
+        /* 手机热点常见 WPA2/WPA3 混合模式，S2 走 SAE 容易认证超时，
+         * 这里按 WPA2-PSK 连；PMF 保持"支持但不强制"，兼容性最好 */
+        cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+        cfg.sta.pmf_cfg.capable = true;
+        cfg.sta.pmf_cfg.required = false;
+        cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+        cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+        ESP_LOGI(TAG, "开始连接（使用扫描到的名称）%s，密码长度 %d", s_ssid,
+                 (int)strlen((const char *)cfg.sta.password));
     } else {
-        ESP_LOGI(TAG, "开始连接 %s", CONFIG_APP_WIFI_SSID);
+        ESP_LOGI(TAG, "开始连接 %s，密码长度 %d", CONFIG_APP_WIFI_SSID,
+                 (int)strlen(CONFIG_APP_WIFI_PASSWORD));
     }
     esp_wifi_connect();
 
