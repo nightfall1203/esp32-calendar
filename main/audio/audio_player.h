@@ -20,8 +20,8 @@
 
 #include "esp_err.h"
 
-/* 采样率固定 16kHz：DAC 连续模式 + DMA 的默认工作点 */
-#define AUDIO_SAMPLE_RATE 16000
+/* 采样率固定 8kHz：语音有效带宽在 4kHz 内，8k 够听清，体积只有 16k 的一半 */
+#define AUDIO_SAMPLE_RATE 8000
 
 /* 初始化 DAC 与功放控制脚（内部自建任务）。初始化后功放保持关闭，不会出现底噪 */
 esp_err_t audio_player_init(void);
@@ -33,6 +33,10 @@ void audio_player_alarm_stop(void);
 /* 当前是否在响 */
 bool audio_player_is_playing(void);
 
-/* 播放一段 8bit 无符号单声道 PCM（16kHz），阻塞直到播完。
+/* 播放一段 8bit 无符号单声道 PCM（8kHz），阻塞直到播完。
  * 语音播报用这个接口，音频数据由 tools/wav2c.py 从 WAV 生成。 */
 esp_err_t audio_player_play_pcm(const uint8_t *pcm, size_t len);
+
+/* 连续播放多段 PCM，段间自动插入 20ms 静音。
+ * 用于"现在是/下午/八点/三十分"这种拼接播报：功放只开一次，避免每段都"咔"一声。 */
+esp_err_t audio_player_play_pcm_multi(const uint8_t *const *bufs, const uint32_t *lens, int count);

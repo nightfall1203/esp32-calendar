@@ -21,6 +21,7 @@
 
 #include "alarm.h"
 #include "audio_player.h"
+#include "audio_voice.h"
 #include "font5x7.h"
 #include "keypad.h"
 #include "net_sntp.h"
@@ -177,6 +178,13 @@ static void handle_key(key_id_t id, key_event_t ev)
         } else if (id == KEY_ID && ev == KEY_EVENT_LONG_PRESS) {
             /* 长按 K1 立刻试响铃，答辩演示用 */
             alarm_demo_ring();
+        } else if (id == KEY_UP && ev == KEY_EVENT_LONG_PRESS) {
+            /* 长按 K2 播报当前时间，验证语音播报不用等闹钟 */
+            time_t now = time(NULL);
+            struct tm tm_now;
+            localtime_r(&now, &tm_now);
+            voice_speak_time(tm_now.tm_hour, tm_now.tm_min);
+            s_dirty = true;
         }
         break;
 
@@ -271,7 +279,9 @@ static void ui_task(void *arg)
         /* 响铃状态一变就同步声音，不管闹钟是被判定的还是按键关的 */
         int ring = alarm_ringing_index();
         if (ring >= 0 && ring_shown < 0) {
-            audio_player_alarm_start();
+            draw_ringing(&tm_now);   /* 先把闹钟画面亮出来 */
+            voice_speak_alarm();     /* 再播人声提示（约 2 秒，阻塞） */
+            audio_player_alarm_start(); /* 最后接上"滴滴"循环 */
         } else if (ring < 0 && ring_shown >= 0) {
             audio_player_alarm_stop();
         }

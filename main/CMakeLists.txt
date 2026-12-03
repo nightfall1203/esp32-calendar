@@ -5,6 +5,7 @@ idf_component_register(SRCS "app_main.c"
                             "ui/keypad.c"
                             "alarm/alarm.c"
                             "audio/audio_player.c"
+                            "audio/audio_voice.c"
                             "common/common_utils.c"
                        PRIV_REQUIRES spi_flash esp_wifi nvs_flash esp_netif esp_event driver
                        INCLUDE_DIRS "." "net" "ui" "audio" "common" "alarm")

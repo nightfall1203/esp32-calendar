@@ -114,7 +114,7 @@ esp_err_t audio_player_init(void)
 
     build_tone();
     xTaskCreate(audio_task, "audio_task", 4096, NULL, 5, NULL);
-    ESP_LOGI(TAG, "音频输出就绪：DAC=GPIO17 16kHz 8bit，功放使能=GPIO41，音源选择=GPIO42");
+    ESP_LOGI(TAG, "音频输出就绪：DAC=GPIO17 %dHz 8bit，功放使能=GPIO41，音源选择=GPIO42", AUDIO_SAMPLE_RATE);
     return ESP_OK;
 }
 
@@ -152,6 +152,28 @@ esp_err_t audio_player_play_pcm(const uint8_t *pcm, size_t len)
     amp_enable(true);
     dac_write(pcm, len);
     /* 留出 DMA 缓冲排空的时间，否则最后几十毫秒会被切掉 */
+    vTaskDelay(pdMS_TO_TICKS(50));
+    amp_enable(false);
+    s_pcm_busy = false;
+    return ESP_OK;
+}
+
+esp_err_t audio_player_play_pcm_multi(const uint8_t *const *bufs, const uint32_t *lens, int count)
+{
+    if (bufs == NULL || lens == NULL || count <= 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    /* 段间静音 20ms，让"八点"和"三十分"之间有个自然停顿 */
+    static uint8_t gap[20 * AUDIO_SAMPLE_RATE / 1000];
+
+    s_pcm_busy = true;
+    amp_enable(true);
+    for (int i = 0; i < count; i++) {
+        dac_write(bufs[i], lens[i]);
+        if (i != count - 1) {
+            dac_write(gap, sizeof(gap));
+        }
+    }
     vTaskDelay(pdMS_TO_TICKS(50));
     amp_enable(false);
     s_pcm_busy = false;
