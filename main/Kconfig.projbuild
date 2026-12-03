@@ -23,4 +23,29 @@ menu "电子日历项目配置"
         help
             CST-8 表示东八区（北京时间），不需要夏令时。
 
+    config APP_WEATHER_CITY
+        string "天气显示的城市名（仅用于界面显示）"
+        default "CHONGQING"
+        help
+            这个只影响屏上显示的文字，不影响取哪里的天气。
+            屏上字库是英文点阵，请填英文或拼音。
+
+    config APP_WEATHER_LAT
+        string "天气坐标：纬度（北纬为正）"
+        default "29.56"
+        help
+            重庆 29.56 / 106.55，北京 39.90 / 116.41，上海 31.23 / 121.47。
+            数据源 open-meteo 免注册、不需要 API key。
+
+    config APP_WEATHER_LON
+        string "天气坐标：经度（东经为正）"
+        default "106.55"
+
+    config APP_WEATHER_INTERVAL_MIN
+        int "天气刷新间隔（分钟）"
+        range 10 360
+        default 30
+        help
+            太频繁会被服务器限流，太慢则演示时数据是旧的。30 分钟比较合适。
+
 endmenu

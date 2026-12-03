@@ -9,6 +9,7 @@
 #include "common_utils.h"
 #include "net_sntp.h"
 #include "ui_display.h"
+#include "weather.h"
 
 static const char *TAG = "app_main";
 
@@ -20,6 +21,7 @@ void app_main(void)
     ESP_ERROR_CHECK(alarm_init());
     ESP_ERROR_CHECK(ui_display_init());
     ESP_ERROR_CHECK(net_time_start());
+    ESP_ERROR_CHECK(weather_start()); /* 内部会等 Wi-Fi 和校时完成再取数据 */
     ESP_ERROR_CHECK(audio_player_init());
 
     ESP_LOGI(TAG, "各模块初始化完成");

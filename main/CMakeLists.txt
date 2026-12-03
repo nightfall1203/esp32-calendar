@@ -1,5 +1,6 @@
 idf_component_register(SRCS "app_main.c"
                             "net/net_sntp.c"
+                            "net/weather.c"
                             "ui/ui_display.c"
                             "ui/ssd1306.c"
                             "ui/keypad.c"
@@ -8,4 +9,5 @@ idf_component_register(SRCS "app_main.c"
                             "audio/audio_voice.c"
                             "common/common_utils.c"
                        PRIV_REQUIRES spi_flash esp_wifi nvs_flash esp_netif esp_event driver
+                                     esp_http_client json
                        INCLUDE_DIRS "." "net" "ui" "audio" "common" "alarm")

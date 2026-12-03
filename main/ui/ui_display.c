@@ -27,6 +27,7 @@
 #include "net_sntp.h"
 #include "ssd1306.h"
 #include "ui_display.h"
+#include "weather.h"
 
 static const char *TAG = "ui";
 
@@ -61,18 +62,27 @@ static void draw_clock(const struct tm *tm_now)
     w = ssd1306_text_width(buf, 1);
     ssd1306_draw_text((OLED_W_PX - w) / 2, 27, buf, 1);
 
-    snprintf(buf, sizeof(buf), "%s      %02dS", alarm_weekday_name(tm_now->tm_wday),
+    snprintf(buf, sizeof(buf), "%s    %02dS", alarm_weekday_name(tm_now->tm_wday),
              tm_now->tm_sec);
-    ssd1306_draw_text(12, 38, buf, 1);
+    ssd1306_draw_text(6, 38, buf, 1);
 
-    if (net_time_synced()) {
-        snprintf(buf, sizeof(buf), "NTP OK   WIFI OK");
-    } else if (net_wifi_connected()) {
-        snprintf(buf, sizeof(buf), "WIFI OK  NTP --");
+    /* 下两行：左边天气，右边网络状态（128px 宽只放得下两栏） */
+    weather_data_t wd;
+    bool has_weather = weather_get(&wd);
+    const char *net_status = net_time_synced() ? "NTP OK"
+                             : net_wifi_connected() ? "NTP --"
+                                                    : "OFFLINE";
+
+    if (has_weather) {
+        snprintf(buf, sizeof(buf), "%d/%dC %s", wd.temp_min, wd.temp_max, wd.text);
     } else {
-        snprintf(buf, sizeof(buf), "OFFLINE  USING RTC");
+        snprintf(buf, sizeof(buf), "--/--C NO DATA");
     }
-    ssd1306_draw_text(6, 52, buf, 1);
+    ssd1306_draw_text(0, 52, buf, 1);
+
+    /* 网络状态靠右对齐 */
+    int nw = ssd1306_text_width(net_status, 1);
+    ssd1306_draw_text(OLED_W_PX - nw, 52, net_status, 1);
 
     ssd1306_flush();
 }
