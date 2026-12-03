@@ -15,7 +15,7 @@ import struct
 import wave
 
 OUT_HEADER = os.path.join("main", "audio", "voice_clips.h")
-TARGET_RATE = 8000
+TARGET_RATE = 16000
 SILENCE_THRESHOLD = 400  # 16bit 域里的静音门限
 MARGIN_MS = 20           # 前后各留一点余量，避免把字头削掉
 
@@ -58,25 +58,19 @@ def resample(samples, src_rate, dst_rate):
     return out
 
 
-def to_uint8(samples):
-    """归一化到 8bit 无符号（中点 128），峰值映射到 ±118，留出防削顶余量。"""
-    peak = max(1, max(abs(s) for s in samples))
-    gain = 118.0 / peak
+def to_uint8(samples, gain):
+    """8bit 无符号（中点 128）。gain 由整批数据统一给出，保证段与段音量一致。"""
     return [max(0, min(255, int(128 + s * gain))) for s in samples]
 
 
-def convert(path):
-    samples, rate = read_wav(path)
-    samples = trim(samples, rate)
-    samples = resample(samples, rate, TARGET_RATE)
-    samples = to_uint8(samples)
-    # 首尾各加 10ms 淡入淡出，拼接时不出"咔"声
+def fade_edges(data):
+    """首尾各 10ms 淡入淡出，拼接时不出"咔"声。"""
     fade = int(TARGET_RATE * 0.01)
-    for i in range(min(fade, len(samples))):
+    for i in range(min(fade, len(data))):
         g = i / fade
-        samples[i] = int(128 + (samples[i] - 128) * g)
-        samples[-1 - i] = int(128 + (samples[-1 - i] - 128) * g)
-    return samples
+        data[i] = int(128 + (data[i] - 128) * g)
+        data[-1 - i] = int(128 + (data[-1 - i] - 128) * g)
+    return data
 
 
 def c_array(name, data):
@@ -91,13 +85,28 @@ def c_array(name, data):
 def main():
     files = sorted(glob.glob(os.path.join("voice", "*.wav")))
     if not files:
-        print("voice 目录里没有 wav，先运行 tools/gen_voice.ps1")
+        print("voice 目录里没有 wav，先运行 tools/gen_voice.py")
         return
+
+    # 第一遍：全部转成浮点样本，算出整批的峰值
+    raw = []
+    peak = 1.0
+    for path in files:
+        name = os.path.splitext(os.path.basename(path))[0]
+        samples, rate = read_wav(path)
+        samples = trim(samples, rate)
+        samples = resample(samples, rate, TARGET_RATE)
+        raw.append((name, samples))
+        peak = max(peak, max(abs(s) for s in samples))
+
+    # 逐段按 RMS 拉到同一响度（TARGET_RMS），再被峰值上限 124 兜住。
+    # 纯按峰值归一化会让"一""四"这种短音节明显比长句小声，拼接后忽大忽小。
+    TARGET_RMS = 20.0
 
     header = [
         "/* 自动生成，请勿手改。生成脚本：tools/wav2c.py",
         " * 8bit 无符号单声道 PCM，采样率 %d Hz。" % TARGET_RATE,
-        " * 数据来源：Windows 系统 TTS（Microsoft Huihui）合成的语音片段。 */",
+        " * 数据来源：微软 Edge 神经网络语音（zh-CN-XiaoxiaoNeural）合成。 */",
         "#pragma once",
         "#include <stdint.h>",
         "",
@@ -112,9 +121,11 @@ def main():
 
     entries = []
     total = 0
-    for path in files:
-        name = os.path.splitext(os.path.basename(path))[0]
-        data = convert(path)
+    for name, float_samples in raw:
+        rms = (sum(s * s for s in float_samples) / max(1, len(float_samples))) ** 0.5
+        peak = max(1.0, max(abs(s) for s in float_samples))
+        gain = min(TARGET_RMS / max(1.0, rms), 124.0 / peak)
+        data = fade_edges(to_uint8(float_samples, gain))
         total += len(data)
         header.append(c_array(name, data))
         header.append("")

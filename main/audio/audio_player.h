@@ -20,8 +20,8 @@
 
 #include "esp_err.h"
 
-/* 采样率固定 8kHz：语音有效带宽在 4kHz 内，8k 够听清，体积只有 16k 的一半 */
-#define AUDIO_SAMPLE_RATE 8000
+/* 采样率固定 16kHz：8bit 位深下，采样率高一点齿音才清楚 */
+#define AUDIO_SAMPLE_RATE 16000
 
 /* 初始化 DAC 与功放控制脚（内部自建任务）。初始化后功放保持关闭，不会出现底噪 */
 esp_err_t audio_player_init(void);

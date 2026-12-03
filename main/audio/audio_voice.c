@@ -1,4 +1,8 @@
-/* 语音播报实现：把片段拼成一句话，一次性交给 DAC 播出去 */
+/* 语音播报实现：把片段拼成一句话，一次性交给 DAC 播出去
+ *
+ * 音色：微软 Edge 神经网络语音 zh-CN-XiaoxiaoNeural（晓晓，女声）
+ * 合成脚本：tools/gen_voice.py → tools/wav2c.py → voice_clips.h
+ */
 #include "esp_log.h"
 
 #include "audio_player.h"
@@ -7,7 +11,7 @@
 
 static const char *TAG = "voice";
 
-#define MAX_CLIPS 10
+#define MAX_CLIPS 8
 
 static const uint8_t *s_bufs[MAX_CLIPS];
 static uint32_t s_lens[MAX_CLIPS];
@@ -42,25 +46,45 @@ static void push_digit(int d)
     }
 }
 
-/* 0~59 的读法：十 / 十一 / 二十 / 二十三 */
+/* 1~12 整点，片段本身就带"点"字 */
+static void push_hour(int h)
+{
+    switch (h) {
+    case 1: PUSH(voice_h01); break;
+    case 2: PUSH(voice_h02); break;
+    case 3: PUSH(voice_h03); break;
+    case 4: PUSH(voice_h04); break;
+    case 5: PUSH(voice_h05); break;
+    case 6: PUSH(voice_h06); break;
+    case 7: PUSH(voice_h07); break;
+    case 8: PUSH(voice_h08); break;
+    case 9: PUSH(voice_h09); break;
+    case 10: PUSH(voice_h10); break;
+    case 11: PUSH(voice_h11); break;
+    case 12: PUSH(voice_h12); break;
+    default: break;
+    }
+}
+
+/* 1~59 的读法：十一 / 二十 / 四十五（不含"分"字） */
 static void push_number(int n)
 {
-    if (n < 0) {
+    if (n <= 0) {
         return;
     }
     if (n < 10) {
         push_digit(n);
     } else if (n < 20) {
-        PUSH(voice_ten);
+        PUSH(voice_t1); /* 十 */
         if (n > 10) {
             push_digit(n - 10);
         }
     } else {
         switch (n / 10) {
-        case 2: PUSH(voice_twenty); break;
-        case 3: PUSH(voice_thirty); break;
-        case 4: PUSH(voice_forty); break;
-        case 5: PUSH(voice_fifty); break;
+        case 2: PUSH(voice_t2); break;
+        case 3: PUSH(voice_t3); break;
+        case 4: PUSH(voice_t4); break;
+        case 5: PUSH(voice_t5); break;
         default: break;
         }
         if (n % 10 != 0) {
@@ -73,27 +97,26 @@ void voice_speak_time(int hour, int minute)
 {
     s_count = 0;
 
-    PUSH(voice_now);
-
-    /* 时段：0~11 上午，12~17 下午，18~23 晚上 */
+    /* 时段前缀是整句合成的"现在是上午"，比"现在是"+"上午"两段拼起来自然 */
     if (hour < 12) {
-        PUSH(voice_am);
+        PUSH(voice_pre_am);
     } else if (hour < 18) {
-        PUSH(voice_pm);
+        PUSH(voice_pre_pm);
     } else {
-        PUSH(voice_night);
+        PUSH(voice_pre_night);
     }
 
-    /* 24 小时制转 12 小时读数：13 点读作"一点" */
+    /* 24 小时制转 12 小时读数：13 点读作"一点"，0 点读作"十二点" */
     int h12 = hour % 12;
     if (h12 == 0) {
         h12 = 12;
     }
-    /* 12 点读"十二"，其余按普通数字 */
-    push_number(h12);
-    PUSH(voice_dian);
+    push_hour(h12);
 
     if (minute > 0) {
+        if (minute < 10) {
+            PUSH(voice_d0); /* "零五分"里的"零" */
+        }
         push_number(minute);
         PUSH(voice_fen);
     }
@@ -105,8 +128,8 @@ void voice_speak_time(int hour, int minute)
 void voice_speak_alarm(void)
 {
     s_count = 0;
+    /* 一句完整的合成，不是两句话硬拼，语调才顺 */
     PUSH(voice_alarm);
-    PUSH(voice_wakeup);
     ESP_LOGI(TAG, "播报闹钟提示语");
     audio_player_play_pcm_multi(s_bufs, s_lens, s_count);
 }
