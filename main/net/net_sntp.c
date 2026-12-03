@@ -4,11 +4,9 @@
  *   1. NVS 初始化（Wi-Fi 驱动需要）
  *   2. Wi-Fi STA 连接，断线自动重连
  *   3. 拿到 IP 后启动 SNTP 校时，写入系统时间
- *   4. 每秒打印一次当前时间（临时验证，后面交给 ui 模块显示到 OLED）
+ *   4. 对外提供 net_wifi_connected() / net_time_synced() 供界面判断状态
  *
- * 待实现：
- *   - 定时 HTTP 拉取天气
- *   - 断网标志位，供界面显示离线状态
+ * 天气功能在 net/weather.c，独立任务，不在这里。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -278,16 +276,10 @@ static void net_task(void *arg)
         ESP_LOGW(TAG, "30 秒内未连上 Wi-Fi，先按离线状态运行");
     }
 
-    /* 临时验证：每秒打印时间。后面改成由 ui 模块读取并刷屏 */
-    char buf[64];
-    while (1) {
-        time_t now = time(NULL);
-        struct tm tm_now;
-        localtime_r(&now, &tm_now);
-        strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm_now);
-        ESP_LOGI(TAG, "当前时间 %s", buf);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
+    /* Wi-Fi 重连和校时都由事件回调负责，这个任务到这里就没事干了。
+     * 之前这里挂着一个每秒打印时间的死循环，纯属调试用，答辩时会刷屏，
+     * 已经删掉；屏幕上的时间由 ui 模块自己读系统时钟。 */
+    vTaskDelete(NULL);
 }
 
 esp_err_t net_time_start(void)
