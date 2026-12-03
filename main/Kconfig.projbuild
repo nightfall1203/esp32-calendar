@@ -1,0 +1,26 @@
+menu "电子日历项目配置"
+
+    config APP_WIFI_SSID
+        string "Wi-Fi 名称（SSID）"
+        default "请在这里填宿舍或手机的 Wi-Fi 名"
+        help
+            多个成员各自的 Wi-Fi 不同。这个值存在本地 sdkconfig 里，
+            sdkconfig 不进仓库，所以不会把别人的网络名带进代码。
+
+    config APP_WIFI_PASSWORD
+        string "Wi-Fi 密码"
+        default ""
+
+    config APP_NTP_SERVER
+        string "NTP 服务器"
+        default "ntp.aliyun.com"
+        help
+            国内可用的 NTP 服务器。备用：cn.pool.ntp.org、ntp.tencent.com
+
+    config APP_TIMEZONE
+        string "时区字符串（POSIX 格式）"
+        default "CST-8"
+        help
+            CST-8 表示东八区（北京时间），不需要夏令时。
+
+endmenu
