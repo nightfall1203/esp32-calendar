@@ -4,6 +4,7 @@
  */
 #include "esp_log.h"
 
+#include "alarm.h"
 #include "audio_player.h"
 #include "common_utils.h"
 #include "net_sntp.h"
@@ -15,6 +16,8 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "固件 %s 启动", app_version());
 
+    /* 先读闹钟数据：界面一启动就要显示列表，不能等 */
+    ESP_ERROR_CHECK(alarm_init());
     ESP_ERROR_CHECK(ui_display_init());
     ESP_ERROR_CHECK(net_time_start());
     ESP_ERROR_CHECK(audio_player_init());
