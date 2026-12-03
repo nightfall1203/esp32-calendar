@@ -14,5 +14,6 @@
 /* 播报某个时刻，例如 8 点 30 分 */
 void voice_speak_time(int hour, int minute);
 
-/* 闹钟提示语 */
-void voice_speak_alarm(void);
+/* 闹钟提示：先说"闹钟响啦"，再报当前时间。不绑定时段，
+ * 早上 7 点和晚上的闹钟都能用 */
+void voice_speak_alarm(int hour, int minute);

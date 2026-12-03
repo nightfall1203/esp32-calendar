@@ -280,7 +280,7 @@ static void ui_task(void *arg)
         int ring = alarm_ringing_index();
         if (ring >= 0 && ring_shown < 0) {
             draw_ringing(&tm_now);   /* 先把闹钟画面亮出来 */
-            voice_speak_alarm();     /* 再播人声提示（约 2 秒，阻塞） */
+            voice_speak_alarm(tm_now.tm_hour, tm_now.tm_min);     /* 再播人声提示（约 2 秒，阻塞） */
             audio_player_alarm_start(); /* 最后接上"滴滴"循环 */
         } else if (ring < 0 && ring_shown >= 0) {
             audio_player_alarm_stop();

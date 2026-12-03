@@ -11,6 +11,9 @@
 
 static const char *TAG = "voice";
 
+/* 闹钟要不要人声。改成 0 就只剩"滴滴"提示音，不播报 */
+#define VOICE_ALARM_ENABLE 1
+
 #define MAX_CLIPS 8
 
 static const uint8_t *s_bufs[MAX_CLIPS];
@@ -93,10 +96,9 @@ static void push_number(int n)
     }
 }
 
-void voice_speak_time(int hour, int minute)
+/* 拼"现在是晚上七点十六分"。报时和闹钟共用这一段 */
+static void build_time(int hour, int minute)
 {
-    s_count = 0;
-
     /* 时段前缀是整句合成的"现在是上午"，比"现在是"+"上午"两段拼起来自然 */
     if (hour < 12) {
         PUSH(voice_pre_am);
@@ -120,16 +122,28 @@ void voice_speak_time(int hour, int minute)
         push_number(minute);
         PUSH(voice_fen);
     }
+}
 
+void voice_speak_time(int hour, int minute)
+{
+    s_count = 0;
+    build_time(hour, minute);
     ESP_LOGI(TAG, "播报 %02d:%02d，共 %d 段", hour, minute, s_count);
     audio_player_play_pcm_multi(s_bufs, s_lens, s_count);
 }
 
-void voice_speak_alarm(void)
+void voice_speak_alarm(int hour, int minute)
 {
     s_count = 0;
-    /* 一句完整的合成，不是两句话硬拼，语调才顺 */
-    PUSH(voice_alarm);
-    ESP_LOGI(TAG, "播报闹钟提示语");
+#if !VOICE_ALARM_ENABLE
+    (void)hour;
+    (void)minute;
+    return; /* 关掉人声，只留"滴滴" */
+#else
+    /* 顺序是"闹钟响啦，现在是晚上七点十六分"：先说明为什么响，再报几点 */
+    PUSH(voice_alarm_ring);
+    build_time(hour, minute);
+    ESP_LOGI(TAG, "播报闹钟 %02d:%02d，共 %d 段", hour, minute, s_count);
     audio_player_play_pcm_multi(s_bufs, s_lens, s_count);
+#endif
 }
