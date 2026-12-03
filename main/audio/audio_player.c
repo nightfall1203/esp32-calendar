@@ -6,6 +6,7 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "audio_player.h"
@@ -26,6 +27,11 @@ static volatile bool s_alarm_on = false;
 static volatile bool s_pcm_busy = false;
 static uint8_t s_tone[TONE_SAMPLES];
 static uint8_t s_gap[GAP_SAMPLES];
+/* 静态数组默认全是 0，而 8bit PCM 的 0 是最大负电平！
+ * 播报段间静音必须显式填中点 128，否则每句话的接缝都会"噗"一声。 */
+static uint8_t s_silence[AUDIO_SAMPLE_RATE / 100];   /* 10ms */
+static uint8_t s_clip_gap[AUDIO_SAMPLE_RATE / 50];   /* 20ms，词与词之间 */
+static SemaphoreHandle_t s_dac_lock;
 
 /* 功放开关：先选好音源，再开功放，避免开关瞬间的爆音 */
 static void amp_enable(bool on)
@@ -71,14 +77,21 @@ static void build_tone(void)
 static void audio_task(void *arg)
 {
     while (1) {
-        /* 语音播报优先，占着 DAC 时不让提示音插进来 */
-        if (s_pcm_busy || !s_alarm_on) {
+        /* 语音播报优先：占着 DAC 时不让提示音插进来 */
+        if (s_pcm_busy || !s_alarm_on || s_dac_lock == NULL) {
             vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        /* 必须和播报抢同一把锁。两路各自 dac_write 交错写，就是那种"咔嚓"声 */
+        xSemaphoreTake(s_dac_lock, portMAX_DELAY);
+        if (s_pcm_busy || !s_alarm_on) {
+            xSemaphoreGive(s_dac_lock);
             continue;
         }
         dac_write(s_tone, sizeof(s_tone));
         dac_write(s_tone, sizeof(s_tone));
         dac_write(s_gap, sizeof(s_gap));
+        xSemaphoreGive(s_dac_lock);
     }
 }
 
@@ -95,7 +108,7 @@ esp_err_t audio_player_init(void)
     dac_continuous_config_t cfg = {
         .chan_mask = DAC_CHANNEL_MASK_CH0, /* CH0 就是 GPIO17 */
         .desc_num = 4,
-        .buf_size = 2048,
+        .buf_size = 640, /* 40ms 一块，整条链路延迟 160ms，够小也够稳 */
         .freq_hz = AUDIO_SAMPLE_RATE,
         .offset = 0,
         .clk_src = DAC_DIGI_CLK_SRC_DEFAULT,
@@ -113,6 +126,9 @@ esp_err_t audio_player_init(void)
     }
 
     build_tone();
+    memset(s_silence, 128, sizeof(s_silence));     /* 中点 = 真静音 */
+    memset(s_clip_gap, 128, sizeof(s_clip_gap));
+    s_dac_lock = xSemaphoreCreateMutex();
     xTaskCreate(audio_task, "audio_task", 4096, NULL, 5, NULL);
     ESP_LOGI(TAG, "音频输出就绪：DAC=GPIO17 %dHz 8bit，功放使能=GPIO41，音源选择=GPIO42", AUDIO_SAMPLE_RATE);
     return ESP_OK;
@@ -143,19 +159,42 @@ bool audio_player_is_playing(void)
     return s_alarm_on || s_pcm_busy;
 }
 
+/* 所有播报走同一条通路：先占 DAC，前置静音、开功放、送数据、尾部静音、关功放。
+ * 前置/尾部静音是为了让功放在"波形的过零点"开合——直接砍在波形中间就是"咔"一声。 */
+static esp_err_t play_block(const uint8_t *const *bufs, const uint32_t *lens, int count, bool gap_between)
+{
+    if (s_dac_lock == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(s_dac_lock, portMAX_DELAY);
+    s_pcm_busy = true;
+
+    dac_write(s_silence, sizeof(s_silence)); /* 先把 DAC 输出钉在中点 */
+    amp_enable(true);
+    for (int i = 0; i < count; i++) {
+        dac_write(bufs[i], lens[i]);
+        if (gap_between && i != count - 1) {
+            dac_write(s_clip_gap, sizeof(s_clip_gap));
+        }
+    }
+    /* 尾部灌静音，把数据从 DMA 里顶出去，功放关在静音段上 */
+    dac_write(s_silence, sizeof(s_silence));
+    dac_write(s_silence, sizeof(s_silence));
+    dac_write(s_silence, sizeof(s_silence));
+    vTaskDelay(pdMS_TO_TICKS(200)); /* 等 160ms 的 DMA 缓冲排空 */
+    amp_enable(false);
+
+    s_pcm_busy = false;
+    xSemaphoreGive(s_dac_lock);
+    return ESP_OK;
+}
+
 esp_err_t audio_player_play_pcm(const uint8_t *pcm, size_t len)
 {
     if (pcm == NULL || len == 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    s_pcm_busy = true;
-    amp_enable(true);
-    dac_write(pcm, len);
-    /* 留出 DMA 缓冲排空的时间，否则最后几十毫秒会被切掉 */
-    vTaskDelay(pdMS_TO_TICKS(50));
-    amp_enable(false);
-    s_pcm_busy = false;
-    return ESP_OK;
+    return play_block(&pcm, (const uint32_t[]){ (uint32_t)len }, 1, false);
 }
 
 esp_err_t audio_player_play_pcm_multi(const uint8_t *const *bufs, const uint32_t *lens, int count)
@@ -163,19 +202,5 @@ esp_err_t audio_player_play_pcm_multi(const uint8_t *const *bufs, const uint32_t
     if (bufs == NULL || lens == NULL || count <= 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    /* 段间静音 20ms，让"八点"和"三十分"之间有个自然停顿 */
-    static uint8_t gap[20 * AUDIO_SAMPLE_RATE / 1000];
-
-    s_pcm_busy = true;
-    amp_enable(true);
-    for (int i = 0; i < count; i++) {
-        dac_write(bufs[i], lens[i]);
-        if (i != count - 1) {
-            dac_write(gap, sizeof(gap));
-        }
-    }
-    vTaskDelay(pdMS_TO_TICKS(50));
-    amp_enable(false);
-    s_pcm_busy = false;
-    return ESP_OK;
+    return play_block(bufs, lens, count, true);
 }
