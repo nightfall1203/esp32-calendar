@@ -250,6 +250,10 @@ static void net_task(void *arg)
         ESP_LOGI(TAG, "开始连接 %s，密码长度 %d", CONFIG_APP_WIFI_SSID,
                  (int)strlen(CONFIG_APP_WIFI_PASSWORD));
     }
+    /* 扫描刚结束就立刻发起连接时，射频还没从扫描态切回来，
+     * 第一个 AUTH 帧会丢，2.4 秒后报 202 认证失败，再自动重连才成功。
+     * 留 500 ms 缓冲，实测第一次就能连上。 */
+    vTaskDelay(pdMS_TO_TICKS(500));
     esp_wifi_connect();
 
     EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group, WIFI_CONNECTED_BIT,
