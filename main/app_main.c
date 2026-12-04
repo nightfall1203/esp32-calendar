@@ -8,6 +8,7 @@
 #include "audio_player.h"
 #include "common_utils.h"
 #include "net_sntp.h"
+#include "pomodoro.h"
 #include "ui_display.h"
 #include "weather.h"
 
@@ -23,6 +24,8 @@ void app_main(void)
     ESP_ERROR_CHECK(net_time_start());
     ESP_ERROR_CHECK(weather_start()); /* 内部会等 Wi-Fi 和校时完成再取数据 */
     ESP_ERROR_CHECK(audio_player_init());
+    /* 番茄钟到点要响提示音，必须排在音频模块之后 */
+    ESP_ERROR_CHECK(pomodoro_init());
 
     ESP_LOGI(TAG, "各模块初始化完成");
 }

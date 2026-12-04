@@ -26,6 +26,7 @@
 #include "keypad.h"
 #include "lunar.h"
 #include "net_sntp.h"
+#include "pomodoro.h"
 #include "sdkconfig.h"
 #include "ssd1306.h"
 #include "ui_display.h"
@@ -42,6 +43,7 @@ typedef enum {
     PAGE_EDIT,
     PAGE_WEATHER,
     PAGE_LUNAR,
+    PAGE_POMODORO,
 } page_t;
 
 static page_t s_page = PAGE_CLOCK;
@@ -310,6 +312,42 @@ static void draw_lunar_page(void)
     ssd1306_flush();
 }
 
+/* 番茄钟页（拓展功能）：
+ *   y 0..15   番茄钟（左）        专注 / 休息（右）
+ *   y18..39   25:00（3 倍字，居中）
+ *   y46..61   K4 开始 / 暂停（左）        25分（右，仅未开始时显示）
+ */
+static void draw_pomodoro(void)
+{
+    char buf[16];
+    const int sec = pomodoro_remaining_sec();
+
+    ssd1306_clear();
+
+    ssd1306_draw_cjk(0, 0, "番茄钟", 1);
+    const char *phase = pomodoro_is_break() ? "休息" : "专注";
+    int w = ssd1306_cjk_width(phase, 1);
+    ssd1306_draw_cjk(OLED_W_PX - w, 0, phase, 1);
+
+    snprintf(buf, sizeof(buf), "%02d:%02d", sec / 60, sec % 60);
+    w = ssd1306_text_width(buf, 3);
+    ssd1306_draw_text((OLED_W_PX - w) / 2, 18, buf, 3);
+
+    /* 底部左："K4" + 开始/暂停。中英文分开画：5x7 字高 7，画在 y=50 才和 16px 汉字垂直居中对齐 */
+    ssd1306_draw_text(0, 50, "K4", 1);
+    ssd1306_draw_cjk(15, 46, pomodoro_running() ? "暂停" : "开始", 1);
+
+    /* 底部右：可调时长，没在计时才显示，避免"正在跑却写着 25 分"的误导 */
+    if (!pomodoro_running()) {
+        snprintf(buf, sizeof(buf), "%d", pomodoro_focus_min());
+        w = ssd1306_text_width(buf, 1);
+        ssd1306_draw_text(OLED_W_PX - 16 - w - 1, 50, buf, 1);
+        ssd1306_draw_cjk(OLED_W_PX - 16, 46, "分", 1);
+    }
+
+    ssd1306_flush();
+}
+
 /* ---------------- 按键处理 ---------------- */
 
 static void handle_key(key_id_t id, key_event_t ev)
@@ -344,6 +382,10 @@ static void handle_key(key_id_t id, key_event_t ev)
             /* 短按 K3 进天气页 */
             s_page = PAGE_WEATHER;
             ESP_LOGI(TAG, "进入天气页");
+        } else if (id == KEY_OK && ev == KEY_EVENT_SHORT_PRESS) {
+            /* 短按 K4 进番茄钟。K4 在主界面原本没有功能，正好给它 */
+            s_page = PAGE_POMODORO;
+            ESP_LOGI(TAG, "进入番茄钟页");
         }
         break;
 
@@ -360,6 +402,22 @@ static void handle_key(key_id_t id, key_event_t ev)
         if (id == KEY_ID) {
             s_page = PAGE_CLOCK;
             ESP_LOGI(TAG, "退出农历页");
+        }
+        break;
+
+    case PAGE_POMODORO:
+        /* K4 开始/暂停，长按 K4 复位，K2/K3 加减专注时长，K1 返回（计时在后台继续） */
+        if (id == KEY_OK && ev == KEY_EVENT_SHORT_PRESS) {
+            pomodoro_toggle();
+        } else if (id == KEY_OK && ev == KEY_EVENT_LONG_PRESS) {
+            pomodoro_reset();
+        } else if (id == KEY_UP && ev == KEY_EVENT_SHORT_PRESS) {
+            pomodoro_adjust(+1);
+        } else if (id == KEY_DOWN && ev == KEY_EVENT_SHORT_PRESS) {
+            pomodoro_adjust(-1);
+        } else if (id == KEY_ID) {
+            s_page = PAGE_CLOCK;
+            ESP_LOGI(TAG, "退出番茄钟页，计时%s", pomodoro_running() ? "继续" : "未运行");
         }
         break;
 
@@ -445,8 +503,9 @@ static void ui_task(void *arg)
             if (alarm_check(&tm_now) >= 0) {
                 s_dirty = true;
             }
-            /* 主界面要跟着秒走；天气页也每秒重画，数据更新后能自己反映出来 */
-            if (s_page == PAGE_CLOCK || s_page == PAGE_WEATHER) {
+            /* 主界面要跟着秒走；天气页也每秒重画，数据更新后能自己反映出来；
+             * 番茄钟页倒计时每秒变一次，同样每秒重画 */
+            if (s_page == PAGE_CLOCK || s_page == PAGE_WEATHER || s_page == PAGE_POMODORO) {
                 s_dirty = true;
             }
             /* 农历页一天只变一次，只在零点重画，平时不刷屏 */
@@ -477,6 +536,7 @@ static void ui_task(void *arg)
             case PAGE_EDIT:  draw_edit(); break;
             case PAGE_WEATHER: draw_weather_page(); break;
             case PAGE_LUNAR: draw_lunar_page(); break;
+            case PAGE_POMODORO: draw_pomodoro(); break;
             }
         } else if (s_page == PAGE_EDIT) {
             /* 编辑页要保持闪烁，400ms 重画一次 */
@@ -498,6 +558,6 @@ esp_err_t ui_display_init(void)
 
     xTaskCreate(ui_task, "ui_task", 4096, NULL, 5, NULL);
     ESP_LOGI(TAG, "界面模块启动：K1 闹钟列表 / 长按 K1 试响铃，K2 农历 / 长按 K2 报时，"
-                  "K3 天气，K4 开关 / 长按 K4 改时间");
+                  "K3 天气，K4 番茄钟");
     return ESP_OK;
 }

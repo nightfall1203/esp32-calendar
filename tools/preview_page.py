@@ -139,11 +139,31 @@ def draw_lunar(c, cjkfont):
     c.cjk((128 - 16 * len(gz)) // 2, 44, gz, 1, cjkfont)
 
 
+def draw_pomodoro(c, font, cjkfont, sec, running, is_break=False, focus_min=25):
+    """番茄钟页。坐标必须和 ui_display.c 的 draw_pomodoro() 一致"""
+    c.cjk(0, 0, "番茄钟", 1, cjkfont)
+    phase = "休息" if is_break else "专注"
+    c.cjk(128 - 16 * len(phase), 0, phase, 1, cjkfont)
+
+    clock = "%02d:%02d" % (sec // 60, sec % 60)
+    c.text((128 - 6 * 3 * len(clock)) // 2, 18, clock, 3, font)
+
+    c.text(0, 50, "K4", 1, font)
+    c.cjk(15, 46, "暂停" if running else "开始", 1, cjkfont)
+
+    if not running:
+        num = "%d" % focus_min
+        c.text(128 - 16 - 6 * len(num) - 1, 50, num, 1, font)
+        c.cjk(128 - 16, 46, "分", 1, cjkfont)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     png = "--png" in sys.argv
     no_data = "--nodata" in sys.argv
     lunar = "--lunar" in sys.argv
+    pomo = "--pomodoro" in sys.argv
+    pomo_run = "--pomodoro-run" in sys.argv
     code = int(args[0]) if args else 0
     font = load_font()
     cjkfont = load_cjk()
@@ -151,7 +171,9 @@ def main():
 
     c = Canvas()
 
-    if lunar:
+    if pomo or pomo_run:
+        draw_pomodoro(c, font, cjkfont, 25 * 60 if pomo else 8 * 60 + 15, pomo_run)
+    elif lunar:
         draw_lunar(c, cjkfont)
     elif no_data:
         for text, y in (("无数据", 14), ("检查网络", 36)):
@@ -182,6 +204,8 @@ def main():
                             px[x * SCALE + dx, y * SCALE + dy] = (140, 220, 255)
         if lunar:
             out = "build/lunar_page_preview.png"
+        elif pomo or pomo_run:
+            out = "build/pomodoro_page_preview_%s.png" % ("run" if pomo_run else "idle")
         else:
             tag = "nodata" if no_data else str(code)
             out = "build/weather_page_preview_%s.png" % tag
@@ -189,7 +213,10 @@ def main():
         print("已生成预览图：" + out)
         return
 
-    print("天气代码 %d → 图标 %s / 文字 %s" % (code, pick(code), pick_text(code)))
+    if pomo or pomo_run:
+        print("番茄钟页（%s）" % ("计时中" if pomo_run else "未开始"))
+    else:
+        print("天气代码 %d → 图标 %s / 文字 %s" % (code, pick(code), pick_text(code)))
     print(c.show())
 
 
