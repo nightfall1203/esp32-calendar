@@ -35,3 +35,6 @@ void ssd1306_draw_text(int x, int y, const char *s, uint8_t scale);
 
 /* 字符串按 scale 放大后的像素宽度，用于居中 */
 int ssd1306_text_width(const char *s, uint8_t scale);
+
+/* 画单色位图：每行 (w+7)/8 字节，高位在左，scale 为整数放大倍数 */
+void ssd1306_draw_bitmap(int x, int y, const uint8_t *bmp, int w, int h, uint8_t scale);

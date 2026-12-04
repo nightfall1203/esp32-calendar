@@ -25,9 +25,11 @@
 #include "font5x7.h"
 #include "keypad.h"
 #include "net_sntp.h"
+#include "sdkconfig.h"
 #include "ssd1306.h"
 #include "ui_display.h"
 #include "weather.h"
+#include "weather_icons.h"
 
 static const char *TAG = "ui";
 
@@ -37,6 +39,7 @@ typedef enum {
     PAGE_CLOCK = 0,
     PAGE_LIST,
     PAGE_EDIT,
+    PAGE_WEATHER,
 } page_t;
 
 static page_t s_page = PAGE_CLOCK;
@@ -46,6 +49,61 @@ static alarm_item_t s_edit_item; /* 编辑时的临时副本，取消不影响�
 static volatile bool s_dirty = true;
 
 /* ---------------- 各页面绘制 ---------------- */
+
+/* WMO 天气代码 → 图标。
+ * 判定顺序和 net/weather.c 里的 code_to_text() 必须一致，否则会出现
+ * "文字说 SUNNY、图标画阴天"这种自己打自己脸的情况。 */
+static const uint8_t *icon_for_code(int code)
+{
+    if (code == 0) return icon_sunny;
+    if (code <= 2) return icon_partly;
+    if (code == 3) return icon_cloudy;
+    if (code == 45 || code == 48) return icon_fog;
+    if (code >= 51 && code <= 57) return icon_drizzle;
+    if (code >= 61 && code <= 67) return icon_rain;
+    if (code >= 71 && code <= 77) return icon_snow;
+    if (code >= 80 && code <= 82) return icon_shower;
+    if (code >= 85 && code <= 86) return icon_snow;
+    if (code >= 95) return icon_storm;
+    return icon_cloudy;
+}
+
+static void draw_weather_page(void)
+{
+    char buf[24];
+    weather_data_t wd;
+    bool has = weather_get(&wd);
+
+    ssd1306_clear();
+
+    /* 顶部：城市名（menuconfig 里配的那个） */
+    ssd1306_draw_text(0, 0, CONFIG_APP_WEATHER_CITY, 1);
+
+    if (!has) {
+        ssd1306_draw_text(14, 24, "NO DATA", 2);
+        ssd1306_draw_text(6, 50, "CHECK WIFI / WAIT", 1);
+        ssd1306_flush();
+        return;
+    }
+
+    /* 左边：48×48 的大图标（24×24 放大 2 倍） */
+    ssd1306_draw_bitmap(4, 10, icon_for_code(wd.code), WEATHER_ICON_W, WEATHER_ICON_H, 2);
+
+    /* 右边：温度、今日区间、天气词、更新时间 */
+    snprintf(buf, sizeof(buf), "%dC", wd.temp_c);
+    ssd1306_draw_text(58, 10, buf, 3);
+
+    /* 字库只有 5x7 的 43 个字符，没有 '~' 和 '/'，分隔符只能用 '-' */
+    snprintf(buf, sizeof(buf), "%d-%dC", wd.temp_min, wd.temp_max);
+    ssd1306_draw_text(58, 34, buf, 1);
+
+    ssd1306_draw_text(58, 44, wd.text, 1);
+
+    snprintf(buf, sizeof(buf), "UPD %02d:%02d", wd.hour, wd.minute);
+    ssd1306_draw_text(58, 54, buf, 1);
+
+    ssd1306_flush();
+}
 
 static void draw_clock(const struct tm *tm_now)
 {
@@ -74,7 +132,8 @@ static void draw_clock(const struct tm *tm_now)
                                                     : "OFFLINE";
 
     if (has_weather) {
-        snprintf(buf, sizeof(buf), "%d/%dC %s", wd.temp_min, wd.temp_max, wd.text);
+        /* 字库里没有 '/'，温度区间用 '-' 连 */
+        snprintf(buf, sizeof(buf), "%d-%dC %s", wd.temp_min, wd.temp_max, wd.text);
     } else {
         snprintf(buf, sizeof(buf), "--/--C NO DATA");
     }
@@ -195,6 +254,18 @@ static void handle_key(key_id_t id, key_event_t ev)
             localtime_r(&now, &tm_now);
             voice_speak_time(tm_now.tm_hour, tm_now.tm_min);
             s_dirty = true;
+        } else if (id == KEY_DOWN && ev == KEY_EVENT_SHORT_PRESS) {
+            /* 短按 K3 进天气页 */
+            s_page = PAGE_WEATHER;
+            ESP_LOGI(TAG, "进入天气页");
+        }
+        break;
+
+    case PAGE_WEATHER:
+        /* 天气页只有一个动作：K1 返回主界面 */
+        if (id == KEY_ID) {
+            s_page = PAGE_CLOCK;
+            ESP_LOGI(TAG, "退出天气页");
         }
         break;
 
@@ -280,8 +351,8 @@ static void ui_task(void *arg)
             if (alarm_check(&tm_now) >= 0) {
                 s_dirty = true;
             }
-            /* 主界面要跟着秒走 */
-            if (s_page == PAGE_CLOCK) {
+            /* 主界面要跟着秒走；天气页也每秒重画，数据更新后能自己反映出来 */
+            if (s_page == PAGE_CLOCK || s_page == PAGE_WEATHER) {
                 s_dirty = true;
             }
         }
@@ -305,6 +376,7 @@ static void ui_task(void *arg)
             case PAGE_CLOCK: draw_clock(&tm_now); break;
             case PAGE_LIST:  draw_list(); break;
             case PAGE_EDIT:  draw_edit(); break;
+            case PAGE_WEATHER: draw_weather_page(); break;
             }
         } else if (s_page == PAGE_EDIT) {
             /* 编辑页要保持闪烁，400ms 重画一次 */

@@ -197,3 +197,24 @@ int ssd1306_text_width(const char *s, uint8_t scale)
     int n = strlen(s);
     return n > 0 ? (n * 6 - 1) * scale : 0;
 }
+
+void ssd1306_draw_bitmap(int x, int y, const uint8_t *bmp, int w, int h, uint8_t scale)
+{
+    if (bmp == NULL || scale == 0) {
+        return;
+    }
+    int stride = (w + 7) / 8;
+    for (int row = 0; row < h; row++) {
+        for (int col = 0; col < w; col++) {
+            uint8_t bit = (bmp[row * stride + col / 8] >> (7 - (col % 8))) & 0x01;
+            if (!bit) {
+                continue; /* 只画亮的像素，暗的不用管，反正先 clear 过 */
+            }
+            for (int dy = 0; dy < scale; dy++) {
+                for (int dx = 0; dx < scale; dx++) {
+                    ssd1306_draw_pixel(x + col * scale + dx, y + row * scale + dy, 1);
+                }
+            }
+        }
+    }
+}

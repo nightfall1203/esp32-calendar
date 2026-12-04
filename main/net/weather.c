@@ -34,7 +34,7 @@ typedef struct {
     int16_t temp;
     int16_t tmax;
     int16_t tmin;
-    uint8_t code;
+    uint8_t code;   /* WMO 天气代码 */
     uint8_t hour;
     uint8_t minute;
 } weather_snap_t;
@@ -83,17 +83,10 @@ static void save_snapshot(const weather_data_t *d)
         .temp = (int16_t)d->temp_c,
         .tmax = (int16_t)d->temp_max,
         .tmin = (int16_t)d->temp_min,
-        .code = 0,
+        .code = (uint8_t)d->code,
         .hour = (uint8_t)d->hour,
         .minute = (uint8_t)d->minute,
     };
-    /* 存代码而不是字符串，读回来再翻译，省得存指针 */
-    for (int c = 0; c < 100; c++) {
-        if (code_to_text(c) == d->text) {
-            snap.code = (uint8_t)c;
-            break;
-        }
-    }
     nvs_set_blob(h, NVS_KEY, &snap, sizeof(snap));
     nvs_commit(h);
     nvs_close(h);
@@ -112,6 +105,7 @@ static void load_snapshot(void)
         s_data.temp_c = snap.temp;
         s_data.temp_max = snap.tmax;
         s_data.temp_min = snap.tmin;
+        s_data.code = snap.code;
         s_data.text = code_to_text(snap.code);
         s_data.hour = snap.hour;
         s_data.minute = snap.minute;
@@ -204,6 +198,7 @@ static bool fetch_once(void)
         s_data.temp_c = (int)lroundf((float)temp->valuedouble);
         s_data.temp_max = tmax;
         s_data.temp_min = tmin;
+        s_data.code = code->valueint;
         s_data.text = code_to_text(code->valueint);
         s_data.hour = tm_now.tm_hour;
         s_data.minute = tm_now.tm_min;

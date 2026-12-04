@@ -10,6 +10,7 @@ typedef struct {
     int temp_c;        /* 当前温度 */
     int temp_max;      /* 今日最高 */
     int temp_min;      /* 今日最低 */
+    int code;          /* WMO 天气代码，界面用它选图标 */
     const char *text;  /* "SUNNY" / "CLOUDY" / "RAIN" ... */
     int hour;          /* 数据更新时刻，用于界面显示"几点取的" */
     int minute;
