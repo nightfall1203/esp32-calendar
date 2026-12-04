@@ -24,11 +24,19 @@ menu "电子日历项目配置"
             CST-8 表示东八区（北京时间），不需要夏令时。
 
     config APP_WEATHER_CITY
-        string "天气显示的城市名（仅用于界面显示）"
+        string "天气城市名（英文，仅用于串口日志）"
         default "CHONGQING"
         help
-            这个只影响屏上显示的文字，不影响取哪里的天气。
-            屏上字库是英文点阵，请填英文或拼音。
+            只用于日志和调试，不影响取哪里的天气。
+            屏上显示用下面的中文城市名。
+
+    config APP_WEATHER_CITY_CN
+        string "天气城市名（中文，显示在屏幕上）"
+        default "重庆"
+        help
+            屏上只显示这两个字。字库是按需生成的，改成一个字库里没有的城市，
+            要先在 tools/gen_cjk_font.py 的 CHARSET 里加上对应汉字再重新生成。
+            例如「北京」「成都」「哈尔滨」。
 
     config APP_WEATHER_LAT
         string "天气坐标：纬度（北纬为正）"

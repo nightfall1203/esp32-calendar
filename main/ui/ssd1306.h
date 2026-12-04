@@ -38,3 +38,10 @@ int ssd1306_text_width(const char *s, uint8_t scale);
 
 /* 画单色位图：每行 (w+7)/8 字节，高位在左，scale 为整数放大倍数 */
 void ssd1306_draw_bitmap(int x, int y, const uint8_t *bmp, int w, int h, uint8_t scale);
+
+/* 画中文：UTF-8 字符串，每个字 16x16。字库里没有的字会跳过（占一个字的宽度，
+ * 但什么都不画），所以加字必须先改 tools/gen_cjk_font.py 的 CHARSET 重新生成。 */
+void ssd1306_draw_cjk(int x, int y, const char *s, uint8_t scale);
+
+/* 中文串按 scale 放大后的像素宽度，用于居中；认不出的字也按 16px 计宽 */
+int ssd1306_cjk_width(const char *s, uint8_t scale);

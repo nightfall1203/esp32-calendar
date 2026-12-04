@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 
 #include "font5x7.h"
+#include "font_cjk16.h"
 #include "ssd1306.h"
 
 static const char *TAG = "oled";
@@ -217,4 +218,65 @@ void ssd1306_draw_bitmap(int x, int y, const uint8_t *bmp, int w, int h, uint8_t
             }
         }
     }
+}
+
+/* 从 UTF-8 串里切出一个字符，写进 out（最多 3 字节 + 0）。
+ * 返回消耗的字节数；遇到不认识的起始字节返回 1，保证调用方能往前走，不会死循环。 */
+static int utf8_next(const char *s, char out[4])
+{
+    if (s == NULL || s[0] == '\0') {
+        return 0;
+    }
+    unsigned char c = (unsigned char)s[0];
+    int n = 1;
+    if (c >= 0xF0) {
+        n = 4; /* 汉字用不到，但别把 4 字节字符当普通字节吞掉 */
+    } else if ((c & 0xE0) == 0xC0) {
+        n = 2;
+    } else if ((c & 0xF0) == 0xE0) {
+        n = 3;
+    }
+    int avail = (int)strlen(s);
+    if (n > avail) {
+        n = avail; /* 截断的尾巴，按实际长度处理 */
+    }
+    for (int i = 0; i < n; i++) {
+        out[i] = s[i];
+    }
+    out[n] = '\0';
+    return n;
+}
+
+void ssd1306_draw_cjk(int x, int y, const char *s, uint8_t scale)
+{
+    if (scale == 0) {
+        scale = 1;
+    }
+    int cx = x;
+    char g[4];
+    int n;
+    while ((n = utf8_next(s, g)) > 0) {
+        s += n;
+        /* 只有 3 字节的才算汉字，查表；查不到就不画，但位置照占 */
+        const cjk16_glyph_t *gl = (n == 3) ? cjk16_find(g) : NULL;
+        if (gl != NULL) {
+            ssd1306_draw_bitmap(cx, y, gl->bmp, CJK16_W, CJK16_H, scale);
+        }
+        cx += CJK16_W * scale;
+    }
+}
+
+int ssd1306_cjk_width(const char *s, uint8_t scale)
+{
+    if (scale == 0) {
+        scale = 1;
+    }
+    int cnt = 0;
+    char g[4];
+    int n;
+    while ((n = utf8_next(s, g)) > 0) {
+        s += n;
+        cnt++;
+    }
+    return cnt * CJK16_W * scale;
 }

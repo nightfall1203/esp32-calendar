@@ -1,8 +1,14 @@
 """在电脑上预演 SSD1306 页面排版，不烧板子就能看布局对不对。
 
-直接解析 main/ui/font5x7.h 和 weather_icons.h 里的真实数组，
-按 ssd1306.c 的坐标规则拼成 128x64 的字符图打印出来。
-用法：python tools/preview_page.py [天气代码]
+直接解析 main/ui/ 下的真实数组：
+  font5x7.h      ASCII 5x7 字库
+  font_cjk16.h   16x16 汉字字库
+  weather_icons.h 天气图标
+按 ssd1306.c / ui_display.c 的坐标规则拼成 128x64 图，坐标必须和固件里保持一致，
+所以这个工具的价值就在于：改布局先在电脑上看，不占用烧录周期。
+
+用法：python tools/preview_page.py [天气代码]        打印字符图
+      python tools/preview_page.py [天气代码] --png  输出 PNG
 """
 import re
 import sys
@@ -18,6 +24,17 @@ def load_font():
     for r in rows:
         glyphs.append([int(v, 16) for v in r.split(", ")])
     return {c: g for c, g in zip(charset, glyphs)}
+
+
+def load_cjk():
+    text = open(ROOT + "/font_cjk16.h", encoding="utf-8").read()
+    out = {}
+    for m in re.finditer(r'\{"((?:\\x[0-9A-Fa-f]{2})+)"\s*,\s*\{([^}]*)\}\}', text):
+        raw = bytes(int(h, 16) for h in re.findall(r"\\x([0-9A-Fa-f]{2})", m.group(1)))
+        bmp = [int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", m.group(2))]
+        if len(bmp) == 32:
+            out[raw.decode("utf-8")] = bmp
+    return out
 
 
 def load_icons():
@@ -38,6 +55,7 @@ class Canvas:
             self.px[y][x] = 1
 
     def text(self, x, y, s, scale, font):
+        """ASCII，每字符 6*scale 宽（5 列字形 + 1 列缝）"""
         for ch in s.upper():
             g = font.get(ch)
             if g is None:
@@ -60,6 +78,14 @@ class Canvas:
                         for dx in range(scale):
                             self.pixel(x + col * scale + dx, y + row * scale + dy)
 
+    def cjk(self, x, y, s, scale, cjkfont):
+        """汉字 16x16，每字 16*scale 宽；字库里没有的字占位但不画"""
+        for ch in s:
+            g = cjkfont.get(ch)
+            if g is not None:
+                self.bitmap(x, y, g, 16, 16, scale)
+            x += 16 * scale
+
     def show(self):
         return "\n".join("".join("█" if v else "·" for v in row) for row in self.px)
 
@@ -79,44 +105,56 @@ def pick(code):
 
 
 def pick_text(code):
-    """和 net/weather.c 的 code_to_text() 保持一致，免得预览图和文字对不上"""
+    """和 ui_display.c 的 text_cn_for_code() 保持一致，免得预览图和固件对不上"""
     if code == 0:
-        return "SUNNY"
+        return "晴"
     if code <= 2:
-        return "PARTLY"
+        return "多云"
     if code == 3:
-        return "CLOUDY"
+        return "阴"
     if code in (45, 48):
-        return "FOG"
+        return "雾"
     if 51 <= code <= 57:
-        return "DRIZZLE"
+        return "毛毛雨"
     if 61 <= code <= 67:
-        return "RAIN"
-    if 71 <= code <= 77 or 85 <= code <= 86:
-        return "SNOW"
+        return "雨"
+    if 71 <= code <= 77:
+        return "雪"
     if 80 <= code <= 82:
-        return "SHOWER"
+        return "阵雨"
+    if 85 <= code <= 86:
+        return "雪"
     if code >= 95:
-        return "STORM"
-    return "N/A"
+        return "雷雨"
+    return "多云"
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     png = "--png" in sys.argv
+    no_data = "--nodata" in sys.argv
     code = int(args[0]) if args else 0
     font = load_font()
+    cjkfont = load_cjk()
     icons = load_icons()
 
     c = Canvas()
-    city, temp, tmin, tmax, text, upd = "CHONGQING", 15, 12, 18, pick_text(code), "22:31"
 
-    c.text(0, 0, city, 1, font)
-    c.bitmap(4, 10, icons[pick(code)], 24, 24, 2)
-    c.text(58, 10, "%dC" % temp, 3, font)
-    c.text(58, 34, "%d-%dC" % (tmin, tmax), 1, font)
-    c.text(58, 44, text, 1, font)
-    c.text(58, 54, "UPD " + upd, 1, font)
+    if no_data:
+        for text, y in (("无数据", 14), ("检查网络", 36)):
+            c.cjk((128 - 16 * len(text)) // 2, y, text, 1, cjkfont)
+    else:
+        city, temp, tmin, tmax, upd = "重庆", 16, 12, 18, "22:31"
+        text = pick_text(code)
+        # 下面这些坐标必须和 ui_display.c 的 draw_weather_page() 一致
+        c.cjk(0, 0, city, 1, cjkfont)
+        c.cjk(128 - 16 * len(text), 0, text, 1, cjkfont)
+        c.bitmap(0, 16, icons[pick(code)], 32, 32, 1)
+        c.text(40, 16, "%d" % temp, 3, font)
+        c.cjk(78, 19, "度", 1, cjkfont)
+        c.text(40, 38, "%d-%d" % (tmin, tmax), 1, font)
+        c.cjk(0, 46, "更新", 1, cjkfont)
+        c.text(36, 50, upd, 1, font)
 
     if png:
         from PIL import Image
@@ -129,12 +167,13 @@ def main():
                     for dy in range(SCALE):
                         for dx in range(SCALE):
                             px[x * SCALE + dx, y * SCALE + dy] = (140, 220, 255)
-        out = "build/weather_page_preview_%d.png" % code
+        tag = "nodata" if no_data else str(code)
+        out = "build/weather_page_preview_%s.png" % tag
         img.save(out)
         print("已生成预览图：" + out)
         return
 
-    print("天气代码 %d → 图标 %s" % (code, pick(code)))
+    print("天气代码 %d → 图标 %s / 文字 %s" % (code, pick(code), pick_text(code)))
     print(c.show())
 
 

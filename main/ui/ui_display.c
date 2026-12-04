@@ -68,6 +68,30 @@ static const uint8_t *icon_for_code(int code)
     return icon_cloudy;
 }
 
+/* WMO 天气代码 → 中文天气词。
+ * 判定顺序必须和上面的 icon_for_code() 一模一样，改一处就要改另一处，
+ * 否则会出现"字说晴、图标画阴"这种自相矛盾的界面。 */
+static const char *text_cn_for_code(int code)
+{
+    if (code == 0) return "晴";
+    if (code <= 2) return "多云";
+    if (code == 3) return "阴";
+    if (code == 45 || code == 48) return "雾";
+    if (code >= 51 && code <= 57) return "毛毛雨";
+    if (code >= 61 && code <= 67) return "雨";
+    if (code >= 71 && code <= 77) return "雪";
+    if (code >= 80 && code <= 82) return "阵雨";
+    if (code >= 85 && code <= 86) return "雪";
+    if (code >= 95) return "雷雨";
+    return "多云";
+}
+
+/* 天气页布局（128x64，汉字 16x16，图标 32x32 按 1:1 画不放大）：
+ *   y 0..15   重庆（左）              多云（右对齐）
+ *   y16..37   图标(0,16)     温度 40..76 / 度 78..94
+ *   y38..45                  区间 40..69
+ *   y46..61   更新(0,46) + 时间(36,50)
+ */
 static void draw_weather_page(void)
 {
     char buf[24];
@@ -76,31 +100,40 @@ static void draw_weather_page(void)
 
     ssd1306_clear();
 
-    /* 顶部：城市名（menuconfig 里配的那个） */
-    ssd1306_draw_text(0, 0, CONFIG_APP_WEATHER_CITY, 1);
-
     if (!has) {
-        ssd1306_draw_text(14, 24, "NO DATA", 2);
-        ssd1306_draw_text(6, 50, "CHECK WIFI / WAIT", 1);
+        /* 没有数据时别画半张残图，直接给一句人话 */
+        int w = ssd1306_cjk_width("无数据", 1);
+        ssd1306_draw_cjk((OLED_W_PX - w) / 2, 14, "无数据", 1);
+        w = ssd1306_cjk_width("检查网络", 1);
+        ssd1306_draw_cjk((OLED_W_PX - w) / 2, 36, "检查网络", 1);
         ssd1306_flush();
         return;
     }
 
-    /* 左边：48×48 的大图标（24×24 放大 2 倍） */
-    ssd1306_draw_bitmap(4, 10, icon_for_code(wd.code), WEATHER_ICON_W, WEATHER_ICON_H, 2);
+    /* 左上：中文城市名（menuconfig 里配的那个） */
+    ssd1306_draw_cjk(0, 0, CONFIG_APP_WEATHER_CITY_CN, 1);
 
-    /* 右边：温度、今日区间、天气词、更新时间 */
-    snprintf(buf, sizeof(buf), "%dC", wd.temp_c);
-    ssd1306_draw_text(58, 10, buf, 3);
+    /* 右上：天气词右对齐，最长三个字（毛毛雨）也放得下 */
+    const char *txt = text_cn_for_code(wd.code);
+    int tw = ssd1306_cjk_width(txt, 1);
+    ssd1306_draw_cjk(OLED_W_PX - tw, 0, txt, 1);
 
-    /* 字库只有 5x7 的 43 个字符，没有 '~' 和 '/'，分隔符只能用 '-' */
-    snprintf(buf, sizeof(buf), "%d-%dC", wd.temp_min, wd.temp_max);
-    ssd1306_draw_text(58, 34, buf, 1);
+    /* 左边：32×32 图标，1:1 画，不再放大 */
+    ssd1306_draw_bitmap(0, 16, icon_for_code(wd.code), WEATHER_ICON_W, WEATHER_ICON_H, 1);
 
-    ssd1306_draw_text(58, 44, wd.text, 1);
+    /* 右边：3 倍大字号当前温度 + 单位 */
+    snprintf(buf, sizeof(buf), "%d", wd.temp_c);
+    ssd1306_draw_text(40, 16, buf, 3);
+    ssd1306_draw_cjk(78, 19, "度", 1);
 
-    snprintf(buf, sizeof(buf), "UPD %02d:%02d", wd.hour, wd.minute);
-    ssd1306_draw_text(58, 54, buf, 1);
+    /* 今日区间。字库没有 '~'，只能用 '-' */
+    snprintf(buf, sizeof(buf), "%d-%d", wd.temp_min, wd.temp_max);
+    ssd1306_draw_text(40, 38, buf, 1);
+
+    /* 底行：更新时间 */
+    ssd1306_draw_cjk(0, 46, "更新", 1);
+    snprintf(buf, sizeof(buf), "%02d:%02d", wd.hour, wd.minute);
+    ssd1306_draw_text(36, 50, buf, 1);
 
     ssd1306_flush();
 }
