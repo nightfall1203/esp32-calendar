@@ -24,6 +24,7 @@
 #include "audio_voice.h"
 #include "font5x7.h"
 #include "keypad.h"
+#include "lunar.h"
 #include "net_sntp.h"
 #include "sdkconfig.h"
 #include "ssd1306.h"
@@ -40,6 +41,7 @@ typedef enum {
     PAGE_LIST,
     PAGE_EDIT,
     PAGE_WEATHER,
+    PAGE_LUNAR,
 } page_t;
 
 static page_t s_page = PAGE_CLOCK;
@@ -261,6 +263,53 @@ static void draw_ringing(const struct tm *tm_now)
     ssd1306_flush();
 }
 
+/* 农历页（拓展功能）：四行信息放不下，只留三项——生肖、月日、干支年。
+ * 公历日期在主界面已经有了，不重复占地方。
+ *   y 0..15   农历（左）        属马（右对齐）
+ *   y22..37   十月廿六（居中，闰月会变成五个字）
+ *   y44..59   丙午年（居中）
+ */
+static void draw_lunar_page(void)
+{
+    time_t now = time(NULL);
+    struct tm tm_now;
+    localtime_r(&now, &tm_now);
+
+    char buf[24];
+    ssd1306_clear();
+
+    lunar_date_t ld;
+    if (!lunar_from_solar(tm_now.tm_year + 1900, tm_now.tm_mon + 1, tm_now.tm_mday, &ld)) {
+        /* 表只覆盖 2024-2040，超出范围就直说，不瞎猜一个日期 */
+        int w = ssd1306_cjk_width("农历", 1);
+        ssd1306_draw_cjk((OLED_W_PX - w) / 2, 14, "农历", 1);
+        w = ssd1306_cjk_width("无数据", 1);
+        ssd1306_draw_cjk((OLED_W_PX - w) / 2, 36, "无数据", 1);
+        ssd1306_flush();
+        return;
+    }
+
+    ssd1306_draw_cjk(0, 0, "农历", 1);
+    /* 只写"马年"不写"属马"：属字 12 笔，16x16 下笔画粘连成一团，看不清 */
+    snprintf(buf, sizeof(buf), "%s年", lunar_zodiac_name(&ld));
+    int w = ssd1306_cjk_width(buf, 1);
+    ssd1306_draw_cjk(OLED_W_PX - w, 0, buf, 1);
+
+    char mb[12];
+    char db[12];
+    lunar_month_name(&ld, mb, sizeof(mb));
+    lunar_day_name(&ld, db, sizeof(db));
+    snprintf(buf, sizeof(buf), "%s%s", mb, db);
+    w = ssd1306_cjk_width(buf, 1);
+    ssd1306_draw_cjk((OLED_W_PX - w) / 2, 22, buf, 1);
+
+    snprintf(buf, sizeof(buf), "%s年", lunar_gz_name(&ld));
+    w = ssd1306_cjk_width(buf, 1);
+    ssd1306_draw_cjk((OLED_W_PX - w) / 2, 44, buf, 1);
+
+    ssd1306_flush();
+}
+
 /* ---------------- 按键处理 ---------------- */
 
 static void handle_key(key_id_t id, key_event_t ev)
@@ -280,6 +329,10 @@ static void handle_key(key_id_t id, key_event_t ev)
         } else if (id == KEY_ID && ev == KEY_EVENT_LONG_PRESS) {
             /* 长按 K1 立刻试响铃，答辩演示用 */
             alarm_demo_ring();
+        } else if (id == KEY_UP && ev == KEY_EVENT_SHORT_PRESS) {
+            /* 短按 K2 进农历页；长按 K2 是语音播报，两者不冲突 */
+            s_page = PAGE_LUNAR;
+            ESP_LOGI(TAG, "进入农历页");
         } else if (id == KEY_UP && ev == KEY_EVENT_LONG_PRESS) {
             /* 长按 K2 播报当前时间，验证语音播报不用等闹钟 */
             time_t now = time(NULL);
@@ -299,6 +352,14 @@ static void handle_key(key_id_t id, key_event_t ev)
         if (id == KEY_ID) {
             s_page = PAGE_CLOCK;
             ESP_LOGI(TAG, "退出天气页");
+        }
+        break;
+
+    case PAGE_LUNAR:
+        /* 农历页同理，K1 返回 */
+        if (id == KEY_ID) {
+            s_page = PAGE_CLOCK;
+            ESP_LOGI(TAG, "退出农历页");
         }
         break;
 
@@ -388,6 +449,11 @@ static void ui_task(void *arg)
             if (s_page == PAGE_CLOCK || s_page == PAGE_WEATHER) {
                 s_dirty = true;
             }
+            /* 农历页一天只变一次，只在零点重画，平时不刷屏 */
+            if (s_page == PAGE_LUNAR && tm_now.tm_hour == 0 && tm_now.tm_min == 0 &&
+                tm_now.tm_sec == 0) {
+                s_dirty = true;
+            }
         }
 
         /* 响铃状态一变就同步声音，不管闹钟是被判定的还是按键关的 */
@@ -410,6 +476,7 @@ static void ui_task(void *arg)
             case PAGE_LIST:  draw_list(); break;
             case PAGE_EDIT:  draw_edit(); break;
             case PAGE_WEATHER: draw_weather_page(); break;
+            case PAGE_LUNAR: draw_lunar_page(); break;
             }
         } else if (s_page == PAGE_EDIT) {
             /* 编辑页要保持闪烁，400ms 重画一次 */
@@ -430,6 +497,7 @@ esp_err_t ui_display_init(void)
     draw_clock(&tm_now);
 
     xTaskCreate(ui_task, "ui_task", 4096, NULL, 5, NULL);
-    ESP_LOGI(TAG, "界面模块启动：K1 进闹钟列表，K4 开关，长按 K4 改时间");
+    ESP_LOGI(TAG, "界面模块启动：K1 闹钟列表 / 长按 K1 试响铃，K2 农历 / 长按 K2 报时，"
+                  "K3 天气，K4 开关 / 长按 K4 改时间");
     return ESP_OK;
 }

@@ -129,10 +129,21 @@ def pick_text(code):
     return "多云"
 
 
+def draw_lunar(c, cjkfont):
+    """农历页。坐标必须和 ui_display.c 的 draw_lunar_page() 一致"""
+    c.cjk(0, 0, "农历", 1, cjkfont)
+    c.cjk(128 - 32, 0, "马年", 1, cjkfont)
+    md = "十月廿六"
+    c.cjk((128 - 16 * len(md)) // 2, 22, md, 1, cjkfont)
+    gz = "丙午年"
+    c.cjk((128 - 16 * len(gz)) // 2, 44, gz, 1, cjkfont)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     png = "--png" in sys.argv
     no_data = "--nodata" in sys.argv
+    lunar = "--lunar" in sys.argv
     code = int(args[0]) if args else 0
     font = load_font()
     cjkfont = load_cjk()
@@ -140,7 +151,9 @@ def main():
 
     c = Canvas()
 
-    if no_data:
+    if lunar:
+        draw_lunar(c, cjkfont)
+    elif no_data:
         for text, y in (("无数据", 14), ("检查网络", 36)):
             c.cjk((128 - 16 * len(text)) // 2, y, text, 1, cjkfont)
     else:
@@ -167,8 +180,11 @@ def main():
                     for dy in range(SCALE):
                         for dx in range(SCALE):
                             px[x * SCALE + dx, y * SCALE + dy] = (140, 220, 255)
-        tag = "nodata" if no_data else str(code)
-        out = "build/weather_page_preview_%s.png" % tag
+        if lunar:
+            out = "build/lunar_page_preview.png"
+        else:
+            tag = "nodata" if no_data else str(code)
+            out = "build/weather_page_preview_%s.png" % tag
         img.save(out)
         print("已生成预览图：" + out)
         return
