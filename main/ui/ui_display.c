@@ -68,17 +68,8 @@ static const uint8_t *icon_for_code(int code)
     return icon_cloudy;
 }
 
-/* tm_wday：0=周日，1=周一 …… 6=周六 */
-static const char *weekday_cn(int wday)
-{
-    static const char *names[] = {"日", "一", "二", "三", "四", "五", "六"};
-    if (wday < 0 || wday > 6) {
-        return "?";
-    }
-    return names[wday];
-}
-
-/* WMO 天气代码 → 中文天气词。 * 判定顺序必须和上面的 icon_for_code() 一模一样，改一处就要改另一处，
+/* WMO 天气代码 → 中文天气词。
+ * 判定顺序必须和上面的 icon_for_code() 一模一样，改一处就要改另一处，
  * 否则会出现"字说晴、图标画阴"这种自相矛盾的界面。 */
 static const char *text_cn_for_code(int code)
 {
@@ -155,30 +146,35 @@ static void draw_clock(const struct tm *tm_now)
 
     snprintf(buf, sizeof(buf), "%02d:%02d", tm_now->tm_hour, tm_now->tm_min);
     int w = ssd1306_text_width(buf, 3);
-    ssd1306_draw_text((OLED_W_PX - w) / 2, 0, buf, 3);
+    ssd1306_draw_text((OLED_W_PX - w) / 2, 2, buf, 3);
 
-    /* 日期 + 星期。汉字 16px 宽，一行只排得下 8 个，
-     * 所以不写年份、也不显示秒——这两样是之前小字版才有的。 */
-    snprintf(buf, sizeof(buf), "%d月%d日 周%s", tm_now->tm_mon + 1, tm_now->tm_mday,
-             weekday_cn(tm_now->tm_wday));
-    w = ssd1306_mixed_width(buf, 1);
-    ssd1306_draw_mixed((OLED_W_PX - w) / 2, 26, buf, 1);
+    snprintf(buf, sizeof(buf), "%04d-%02d-%02d", tm_now->tm_year + 1900,
+             tm_now->tm_mon + 1, tm_now->tm_mday);
+    w = ssd1306_text_width(buf, 1);
+    ssd1306_draw_text((OLED_W_PX - w) / 2, 27, buf, 1);
 
-    /* 底行：左边天气，右边网络状态 */
+    snprintf(buf, sizeof(buf), "%s    %02dS", alarm_weekday_name(tm_now->tm_wday),
+             tm_now->tm_sec);
+    ssd1306_draw_text(6, 38, buf, 1);
+
+    /* 下两行：左边天气，右边网络状态（128px 宽只放得下两栏） */
     weather_data_t wd;
     bool has_weather = weather_get(&wd);
-    const char *net_status = net_time_synced() ? "联网" : "离线";
+    const char *net_status = net_time_synced() ? "NTP OK"
+                             : net_wifi_connected() ? "NTP --"
+                                                    : "OFFLINE";
 
     if (has_weather) {
-        snprintf(buf, sizeof(buf), "%s %d度", text_cn_for_code(wd.code), wd.temp_c);
+        /* 字库里没有 '/'，温度区间用 '-' 连 */
+        snprintf(buf, sizeof(buf), "%d-%dC %s", wd.temp_min, wd.temp_max, wd.text);
     } else {
-        snprintf(buf, sizeof(buf), "无数据");
+        snprintf(buf, sizeof(buf), "--/--C NO DATA");
     }
-    ssd1306_draw_mixed(0, 44, buf, 1);
+    ssd1306_draw_text(0, 52, buf, 1);
 
     /* 网络状态靠右对齐 */
-    int nw = ssd1306_cjk_width(net_status, 1);
-    ssd1306_draw_cjk(OLED_W_PX - nw, 44, net_status, 1);
+    int nw = ssd1306_text_width(net_status, 1);
+    ssd1306_draw_text(OLED_W_PX - nw, 52, net_status, 1);
 
     ssd1306_flush();
 }

@@ -45,10 +45,3 @@ void ssd1306_draw_cjk(int x, int y, const char *s, uint8_t scale);
 
 /* 中文串按 scale 放大后的像素宽度，用于居中；认不出的字也按 16px 计宽 */
 int ssd1306_cjk_width(const char *s, uint8_t scale);
-
-/* 中英混排。ASCII 走 5x7 字库并自动在 16px 行高里垂直居中，
- * 汉字走 16x16 字库。127px 宽的屏上汉字只能排 8 个，别写太长。 */
-void ssd1306_draw_mixed(int x, int y, const char *s, uint8_t scale);
-
-/* 混排串的像素宽度，口径和 ssd1306_text_width 一致（去掉最后一列的缝） */
-int ssd1306_mixed_width(const char *s, uint8_t scale);

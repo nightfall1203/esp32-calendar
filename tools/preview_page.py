@@ -86,26 +86,6 @@ class Canvas:
                 self.bitmap(x, y, g, 16, 16, scale)
             x += 16 * scale
 
-    def mixed(self, x, y, s, scale, font, cjkfont):
-        """中英混排，规则和固件的 ssd1306_draw_mixed() 一致：
-        数字字母下移 4 像素，在 16px 行高里居中"""
-        for ch in s:
-            if ord(ch) < 0x80:
-                self.text(x, y + 4 * scale, ch, scale, font)
-                x += 6 * scale
-            else:
-                g = cjkfont.get(ch)
-                if g is not None:
-                    self.bitmap(x, y, g, 16, 16, scale)
-                x += 16 * scale
-
-    @staticmethod
-    def mixed_width(s, scale):
-        w = 0
-        for ch in s:
-            w += 6 * scale if ord(ch) < 0x80 else 16 * scale
-        return w - scale if w else 0
-
     def show(self):
         return "\n".join("".join("█" if v else "·" for v in row) for row in self.px)
 
@@ -149,25 +129,10 @@ def pick_text(code):
     return "多云"
 
 
-def draw_clock(c, font, cjkfont, code):
-    """主界面。坐标必须和 ui_display.c 的 draw_clock() 一致"""
-    time_s = "22:31"
-    c.text((128 - (len(time_s) * 6 - 1) * 3) // 2, 0, time_s, 3, font)
-
-    date_s = "12月4日 周五"
-    w = Canvas.mixed_width(date_s, 1)
-    c.mixed((128 - w) // 2, 26, date_s, 1, font, cjkfont)
-
-    wx = "%s 16度" % pick_text(code)
-    c.mixed(0, 44, wx, 1, font, cjkfont)
-    c.cjk(128 - 32, 44, "联网", 1, cjkfont)
-
-
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     png = "--png" in sys.argv
     no_data = "--nodata" in sys.argv
-    clock = "--clock" in sys.argv
     code = int(args[0]) if args else 0
     font = load_font()
     cjkfont = load_cjk()
@@ -175,9 +140,7 @@ def main():
 
     c = Canvas()
 
-    if clock:
-        draw_clock(c, font, cjkfont, code)
-    elif no_data:
+    if no_data:
         for text, y in (("无数据", 14), ("检查网络", 36)):
             c.cjk((128 - 16 * len(text)) // 2, y, text, 1, cjkfont)
     else:
@@ -205,8 +168,7 @@ def main():
                         for dx in range(SCALE):
                             px[x * SCALE + dx, y * SCALE + dy] = (140, 220, 255)
         tag = "nodata" if no_data else str(code)
-        out = "build/clock_page_preview_%s.png" % tag if clock else \
-              "build/weather_page_preview_%s.png" % tag
+        out = "build/weather_page_preview_%s.png" % tag
         img.save(out)
         print("已生成预览图：" + out)
         return
