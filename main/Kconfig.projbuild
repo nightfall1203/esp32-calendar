@@ -56,4 +56,17 @@ menu "电子日历项目配置"
         help
             太频繁会被服务器限流，太慢则演示时数据是旧的。30 分钟比较合适。
 
+    config APP_WEB_AP_SSID
+        string "手机配置热点名称（AP SSID）"
+        default "ESP32-Calendar"
+        help
+            板子自己开的热点名。手机连上它，浏览器打开 http://192.168.4.1
+            就能在网页上改闹钟。纯英文数字和连字符最稳。
+
+    config APP_WEB_AP_PASSWORD
+        string "手机配置热点密码（至少 8 位）"
+        default "12345678"
+        help
+            WPA2 要求至少 8 位，不够 8 位热点会起不来。
+
 endmenu

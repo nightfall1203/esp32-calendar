@@ -11,6 +11,7 @@
 #include "pomodoro.h"
 #include "ui_display.h"
 #include "weather.h"
+#include "web_server.h"
 
 static const char *TAG = "app_main";
 
@@ -22,6 +23,7 @@ void app_main(void)
     ESP_ERROR_CHECK(alarm_init());
     ESP_ERROR_CHECK(ui_display_init());
     ESP_ERROR_CHECK(net_time_start());
+    ESP_ERROR_CHECK(web_server_start()); /* 手机网页设闹钟，网络起来之后再开 */
     ESP_ERROR_CHECK(weather_start()); /* 内部会等 Wi-Fi 和校时完成再取数据 */
     ESP_ERROR_CHECK(audio_player_init());
     /* 番茄钟到点要响提示音，必须排在音频模块之后 */

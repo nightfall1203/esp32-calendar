@@ -35,6 +35,18 @@ alarm_item_t *alarm_get(int idx);
 /* 把当前内存中的数据写回 NVS */
 esp_err_t alarm_save(void);
 
+/* 网页设置闹钟用：把某组闹钟改成新的时间/重复规则/开关，并写进 NVS。
+ * 参数越界返回 ESP_ERR_INVALID_ARG，原数据不动。
+ * weekdays 只能是 0（只响一次）或 0x7F（每天）。 */
+esp_err_t alarm_set(int idx, uint8_t hour, uint8_t minute, uint8_t weekdays, bool enabled);
+
+/* 网页设置闹钟用：一次把 5 组数据复制出来（带锁，避免读到改了一半的数据） */
+void alarm_read_all(alarm_item_t out[ALARM_MAX]);
+
+/* 闹钟数据版本号：每次写 NVS（alarm_save）就加 1。
+ * 界面任务发现版本号变了就重画，手机网页改完闹钟屏幕马上跟着变。 */
+uint32_t alarm_generation(void);
+
 /* 每秒调一次。返回本次触发的闹钟下标，没有触发返回 -1 */
 int alarm_check(const struct tm *tm_now);
 

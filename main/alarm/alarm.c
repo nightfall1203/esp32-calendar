@@ -18,6 +18,9 @@ static const char *TAG = "alarm";
 static alarm_item_t s_items[ALARM_MAX];
 static SemaphoreHandle_t s_lock;
 
+/* 数据版本号：每次成功写 NVS 加 1，界面任务靠它发现"闹钟被别处改了" */
+static volatile uint32_t s_generation = 0;
+
 /* 正在响的闹钟下标与"本分钟是否已触发"的记账 */
 static volatile int s_ringing_idx = -1;
 static int s_last_fired_idx = -1;
@@ -62,10 +65,43 @@ esp_err_t alarm_save(void)
         err = nvs_commit(h);
     }
     nvs_close(h);
-    if (err != ESP_OK) {
+    if (err == ESP_OK) {
+        s_generation++; /* 通知界面：闹钟数据变了，该重画了 */
+    } else {
         ESP_LOGE(TAG, "保存闹钟失败：%s", esp_err_to_name(err));
     }
     return err;
+}
+
+esp_err_t alarm_set(int idx, uint8_t hour, uint8_t minute, uint8_t weekdays, bool enabled)
+{
+    if (idx < 0 || idx >= ALARM_MAX || hour > 23 || minute > 59 ||
+        (weekdays != 0 && weekdays != ALARM_EVERYDAY)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_items[idx].hour = hour;
+    s_items[idx].minute = minute;
+    s_items[idx].weekdays = weekdays;
+    s_items[idx].enabled = enabled;
+    xSemaphoreGive(s_lock);
+
+    ESP_LOGI(TAG, "网页设置闹钟 %d：%02d:%02d %s（%s）", idx + 1, hour, minute,
+             enabled ? "开" : "关", weekdays == 0 ? "只响一次" : "每天");
+    return alarm_save();
+}
+
+void alarm_read_all(alarm_item_t out[ALARM_MAX])
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    memcpy(out, s_items, sizeof(s_items));
+    xSemaphoreGive(s_lock);
+}
+
+uint32_t alarm_generation(void)
+{
+    return s_generation;
 }
 
 esp_err_t alarm_init(void)

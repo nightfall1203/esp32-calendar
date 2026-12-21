@@ -492,7 +492,15 @@ static void ui_task(void *arg)
 {
     int last_sec = -1;
     int ring_shown = -1; /* 上一轮看到的响铃状态，用于启停声音 */
+    uint32_t last_gen = alarm_generation(); /* 上一轮看到的闹钟数据版本 */
     while (1) {
+        /* 手机网页改了闹钟（alarm_save 会让版本号 +1），立刻重画当前页 */
+        uint32_t gen = alarm_generation();
+        if (gen != last_gen) {
+            last_gen = gen;
+            s_dirty = true;
+        }
+
         time_t now = time(NULL);
         struct tm tm_now;
         localtime_r(&now, &tm_now);

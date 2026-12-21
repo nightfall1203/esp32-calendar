@@ -65,6 +65,9 @@ static void net_event_handler(void *arg, esp_event_base_t base, int32_t id, void
         ESP_LOGW(TAG, "Wi-Fi 断开，第 %d 次重连（原因码 %d：%s）", s_retry_count,
                  ev->reason, disconnect_reason_name(ev->reason));
         esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_START) {
+        /* AP 网卡起来以后会拿到默认地址 192.168.4.1，手机访问它就能改闹钟 */
+        ESP_LOGI(TAG, "配置热点已开启，手机连上后浏览器打开 http://192.168.4.1");
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)data;
         s_retry_count = 0;
@@ -74,12 +77,16 @@ static void net_event_handler(void *arg, esp_event_base_t base, int32_t id, void
     }
 }
 
-/* 初始化 Wi-Fi，启动连接后立即返回 */
+/* 初始化 Wi-Fi，启动连接后立即返回。
+ * 模式是 STA+AP 双模：STA 照旧连手机热点（校时、天气），
+ * AP 是板子自己开的热点，手机连上它用浏览器改闹钟（见 net/web_server.c）。 */
 static esp_err_t wifi_init_sta(void)
 {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
+    /* 新增：AP 网卡。默认地址是 192.168.4.1，DHCP 服务自带 */
+    esp_netif_create_default_wifi_ap();
 
     s_wifi_event_group = xEventGroupCreate();
 
@@ -97,9 +104,20 @@ static esp_err_t wifi_init_sta(void)
     /* 不强制 WPA2，开放网络也能连上 */
     wifi_cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;
 
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    /* 板子自己开的热点配置（名称、密码在 menuconfig 里改） */
+    wifi_config_t ap_cfg = {0};
+    strlcpy((char *)ap_cfg.ap.ssid, CONFIG_APP_WEB_AP_SSID, sizeof(ap_cfg.ap.ssid));
+    ap_cfg.ap.ssid_len = (uint8_t)strlen(CONFIG_APP_WEB_AP_SSID);
+    strlcpy((char *)ap_cfg.ap.password, CONFIG_APP_WEB_AP_PASSWORD, sizeof(ap_cfg.ap.password));
+    ap_cfg.ap.channel = 1;          /* 和 STA 连上热点后 AP 会自动跟随 STA 信道 */
+    ap_cfg.ap.max_connection = 2;   /* 手机 + 备用，再多也没人连 */
+    ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_LOGI(TAG, "配置热点名称：%s，密码：%s", CONFIG_APP_WEB_AP_SSID, CONFIG_APP_WEB_AP_PASSWORD);
     return ESP_OK;
 }
 
